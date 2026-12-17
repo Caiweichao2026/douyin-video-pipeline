@@ -1,0 +1,137 @@
+# 抖音短视频自动剪辑流水线
+
+一套用 Python + FFmpeg 搭的「读文案配置 → 自动出竖屏短视频」脚本。
+
+给它一个 `spec.json`（每条口播、每个镜头、配乐），它会：
+
+1. 用 **edge-tts** 生成自然的中文神经语音配音（每种视频可换音色）
+2. 按文案的节奏，**自动从素材视频里剪出对应的镜头**
+3. 生成带描边的**中文字幕**（ASS 字幕）
+4. 可选**裁剪掉素材里的旧字幕区域**（裁切放大）
+5. 可选混入 **BGM**（淡入淡出）
+6. 拼成 **1080×1920 竖屏 30fps** 成片
+
+> 适合做带货短视频、口播视频的初剪/批量出片。需要自己准备素材、文案、BGM。
+
+## 目录结构
+
+```
+douyin-video-pipeline/
+├─ README.md
+├─ LICENSE                 # MIT
+├─ requirements.txt
+├─ spec.example.json       # 配置示例（复制成 spec.json 再改）
+├─ scripts/
+│  ├─ build_videos.py      # 主流程：配音→切镜头→字幕→混音→成片
+│  └─ make_cover.py        # 可选：给一帧画面加标题，生成 3:4 封面
+├─ input/                  # 放你自己的素材（默认不进 git）
+└─ output/                 # 生成的成片（不进 git）
+```
+
+## 环境要求
+
+- Python 3.10 及以上
+- FFmpeg + ffprobe（需要 `libx264`、`aac`、`libass`、`zoompan`；普通完整版 ffmpeg 都带）
+- 网络：edge-tts 需要连微软的语音服务
+- 依赖：`pip install -r requirements.txt`（edge-tts、Pillow）
+
+FFmpeg 不在 PATH 时，可以用环境变量指定：
+
+```bat
+set FFMPEG=C:\path\to\ffmpeg.exe
+set FFPROBE=C:\path\to\ffprobe.exe
+```
+
+## 快速开始
+
+```bat
+:: 1. 装依赖
+python -m pip install -r requirements.txt
+
+:: 2. 把素材视频放到 input/ 里，复制配置示例
+copy spec.example.json spec.json
+
+:: 3. 改 spec.json：文案、配音、每个镜头用哪条素材的第几秒
+:: 4. 跑
+python scripts\build_videos.py --spec spec.json
+```
+
+生成的成片在 `output/<name>.mp4`。
+
+## spec.json 配置说明
+
+顶层：
+
+| 字段 | 说明 |
+|---|---|
+| `tts.voice` | edge-tts 音色，如 `zh-CN-XiaoxiaoNeural`（温柔女声）、`zh-CN-YunyangNeural`（沉稳男声）、`zh-CN-XiaoyiNeural`（活泼女声） |
+| `tts.rate` | 语速，如 `+6%` |
+| `tts.gap` | 每句之间的停顿秒数（默认 0.18） |
+| `tts.tail` | 最后一句后面的留白（默认 0.5） |
+| `crop` | 可选的裁切参数 `w:h:x:y`，用于裁掉素材上烧死的旧字幕（见下方说明）。不需要就删掉这个字段 |
+| `videos` | 成片列表，每个元素是一条视频 |
+
+每条视频（`videos[]`）：
+
+| 字段 | 说明 |
+|---|---|
+| `name` | 输出文件名（不含扩展名） |
+| `sources` | 素材池：`{"1": "input/xxx.mp4", ...}`，路径相对于 spec.json 所在目录 |
+| `tag` | 可选，画面顶部的小标签文字（全程显示） |
+| `bgm` | 可选：`{"file": "bgm/xxx.mp3", "offset": 0, "volume": 0.12}`。文件不存在会自动跳过 |
+| `beats` | 分句/分镜列表 |
+
+每个 beat：
+
+| 字段 | 说明 |
+|---|---|
+| `say` | 配音念的文字（可写「三零四」让语音读得自然） |
+| `sub` | 画面上显示的字幕，`\n` 换行（可与 say 不同，如显示「304不锈钢」） |
+| `source` | 用哪个素材（`sources` 的 key） |
+| `start` | 从素材的第几秒开始剪（秒，可小数） |
+
+镜头长度不是手填的：**自动等于这一句配音的时长 + gap**，所以字幕/画面/声音能对上。
+
+## 裁掉素材旧字幕
+
+如果素材本身已经烧了字幕，又不想露出来，可以用 `crop` 裁掉下方，再放大填满 1080×1920。
+例如 1080×1920 的素材，旧字幕在下半部分，可以用：
+
+```json
+"crop": "708:1260:186:0"
+```
+
+意思是：从 (186, 0) 开始裁 708×1260 的矩形，然后脚本会把它放大到 1080×1920（9:16）。
+裁切位置需要按你的素材字幕位置试一下。不需要裁切就去掉 `crop` 字段。
+
+## BGM 与版权
+
+- 请用你有权使用的音乐；**不要把有版权的 mp3 直接提交进仓库**
+- 示例里提到的音乐只作参考（不随仓库分发），比如 Kevin MacLeod 的曲子来自 incompetech.com，CC BY 4.0，使用时需要署名
+- 在 README 或视频简介里保留音乐署名
+
+## 封面（可选）
+
+```bat
+python scripts\make_cover.py --bg input\frame.png --out output\cover.jpg ^
+  --title "第一行大标题" --title2 "第二行副标题" --pill "品牌名" --tag "底部小字"
+```
+
+生成 1080×1440（3:4）的封面，字体默认用 Windows 自带的微软雅黑粗体（`C:\Windows\Fonts\msyhbd.ttc`，可用 `--font` 指定别的）。
+
+## 已知限制
+
+- 视频生成靠的是**真实素材剪辑 + 静态图运镜**，不是 AI 视频生成模型；AI 人像/场景需自己另备
+- edge-tts 的语音是合成音，不是真人录音
+- 自动切镜头是简单的「按时间切 + 拼接」，没有智能转场、没有画面理解
+- 只输出 H.264 + AAC 的 MP4，字幕是烧进画面的（ASS 渲染）
+
+## 许可证
+
+MIT，详见 [LICENSE](LICENSE)。随便用、改、商用，保留版权声明即可。
+
+## 致谢
+
+- [edge-tts](https://github.com/rany2/edge-tts) —— 微软 Edge 的在线语音合成
+- [FFmpeg](https://ffmpeg.org/) —— 音视频处理
+- 字体：Microsoft YaHei（系统自带）

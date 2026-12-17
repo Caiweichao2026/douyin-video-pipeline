@@ -1,0 +1,36 @@
+# 密钥和本地配置：永远不要提交
+.env
+.env.*
+*.key
+secrets/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 素材和生成物：仓库只放代码
+input/*
+!input/.gitkeep
+output/
+work/
+bgm/
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.wav
+*.mp3
+*.m4a
+*.psd
+*.png
+*.jpg
+*.jpeg
+node_modules/
+
+# 系统和编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

@@ -1,0 +1,44 @@
+{
+  "tts": {
+    "voice": "zh-CN-XiaoxiaoNeural",
+    "rate": "+6%",
+    "gap": 0.18,
+    "tail": 0.5
+  },
+  "crop": "708:1260:186:0",
+  "videos": [
+    {
+      "name": "demo",
+      "tag": "示例商品 · 短视频",
+      "sources": {
+        "1": "input/demo1.mp4",
+        "2": "input/demo2.mp4"
+      },
+      "bgm": {
+        "file": "bgm/example.mp3",
+        "offset": 0,
+        "volume": 0.12
+      },
+      "beats": [
+        {
+          "say": "这是一个示例开头，用一句痛点把观众留住。",
+          "sub": "用一句痛点\n把观众留住",
+          "source": "1",
+          "start": 0.5
+        },
+        {
+          "say": "这是第二个镜头，展示产品细节。",
+          "sub": "第二个镜头\n展示产品细节",
+          "source": "2",
+          "start": 1.0
+        },
+        {
+          "say": "最后一句，引导用户下单。",
+          "sub": "最后一句\n引导下单",
+          "source": "1",
+          "start": 4.0
+        }
+      ]
+    }
+  ]
+}
