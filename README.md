@@ -11,6 +11,7 @@
 5. 可选混入 **BGM**（音量、淡入淡出时长可配置）
 6. 可选加 **品牌文字角标**、**片尾封面（结束卡）**
 7. 拼成 **1080×1920 竖屏 30fps** 成片
+8. **批量裂变**：`auto_mix.py` 按素材标签智能配镜头，自动换钩子、打乱素材，批量出多条
 
 > 适合做带货短视频、口播视频的初剪/批量出片。需要自己准备素材、文案、BGM。
 
@@ -22,8 +23,10 @@ douyin-video-pipeline/
 ├─ LICENSE                 # MIT
 ├─ requirements.txt
 ├─ spec.example.json       # 配置示例（复制成 spec.json 再改）
+├─ mix.example.json        # 批量裂变配置示例（复制成 mix.json 再改）
 ├─ scripts/
 │  ├─ build_videos.py      # 主流程：配音→切镜头→字幕→混音→成片
+│  ├─ auto_mix.py          # 批量裂变：按标签配镜头，自动换钩子出多条
 │  └─ make_cover.py        # 可选：给一帧画面加标题，生成 3:4 封面
 ├─ input/                  # 放你自己的素材（默认不进 git）
 └─ output/                 # 生成的成片（不进 git）
@@ -177,6 +180,59 @@ python scripts\build_videos.py --spec spec.json
 - 片尾接在正片配音结束之后，**正片字幕不会盖到片尾**；`tag` / `brand` 默认也到正片结束就停，不会和封面自带的文字打架。想让它们继续显示，加 `"keep_overlays": true`。音轨是静音。
 - 成片总时长 = 正片时长 + 片尾时长。
 
+## 批量裂变：auto_mix.py（按标签智能配镜头）
+
+`build_videos.py` 是「一条一条写配置」；`auto_mix.py` 是上层的批量裂变器：**给一堆带标签的素材 + 钩子库，它自动换钩子、按标签配镜头、打乱素材，批量出多条。**
+
+### 1）素材按标签分类
+
+推荐在 `input/materials/` 下按「画面类型」建子文件夹：
+
+```
+input/materials/
+├─ hook/      开头钩子镜头
+├─ detail/    产品特写、细节
+├─ demo/      使用 / 手法演示
+└─ cta/       结尾定格
+```
+
+- 子文件夹名 = 标签；`materials` 也可以显式写成 `{"hook": "input/xxx", ...}`（路径可以是文件、文件夹或数组）
+- 视频会用 FFmpeg 场景检测自动拆成镜头块（短于 `min_shot` 的碎片丢掉）；图片当作一条候选镜头
+- 某句的标签找不到可用镜头时，默认降到任意标签并打印警告；设 `"strict_tags": true` 就直接报错
+
+### 2）写 `mix.json`（完整例子见 `mix.example.json`）
+
+| 字段 | 说明 |
+|---|---|
+| `name` | 输出前缀（生成 `<name>_01.mp4`…） |
+| `count` | 要几条（命令行 `--count` 可覆盖） |
+| `seed` | 随机种子，同种子结果可复现 |
+| `materials` | 素材标签池：文件夹 或 `{"hook": "...", "detail": "..."}` |
+| `hooks` | 钩子库 `[{"say": "...", "sub": "...", "tag": "hook"}, ...]`，每条视频轮换抽一个 |
+| `body` | 正文句子，每句带 `tag`（对照素材标签）；默认按原顺序 |
+| `cta` | 结尾句 `{say, sub, tag}` |
+| `shuffle_body` | `true` 时正文句序也会被打乱（默认 false） |
+| `scene_threshold` | 场景切换阈值，默认 0.32（越大切得越少） |
+| `min_shot` | 最小可用镜头秒数，默认 1.0 |
+| `crop` / `tts` / `video` | 同 `spec.json`；`video` 里可放 `brand` / `bgm` / `end_card` 等 |
+
+> `hooks` / `body` / `cta` 里的 `tag` 要和素材标签对得上。这里的标签来自你的素材文件夹名 / `materials` 配置，不是从画面像素自动识别出来的。
+
+### 3）运行
+
+```bat
+python scripts\auto_mix.py --config mix.json
+python scripts\auto_mix.py --config mix.json --count 10
+python scripts\auto_mix.py --config mix.json --dry-run
+```
+
+- 输出：`output/<name>_01.mp4`、`output/<name>_01.srt`…，以及 `output/<name>_variants.csv`（每条用了哪个钩子、哪些镜头、起点）
+- 生成的完整 spec 在 `work/auto_mix/<name>/generated_spec.json`，想手工改某条可以改它再用 `build_videos.py` 跑
+- 选镜头规则：只在对应标签的候选池里挑；同一条里尽量不重复同一个镜头块、尽量不连续用同一个文件；视频在镜头块内随机取起点；钩子轮换时尽量不连续重复
+- 重复的句子会走 `work/_tts_cache/` 的 TTS 缓存，同音色 / 同语速 / 同文字只合成一次
+
+**已知限制**：它不会「看懂」画面内容，标签来自你的素材文件夹名 / `materials` 配置；它做的是标签匹配 + 随机组合，不是 AI 语义理解。
+
 ## BGM 与版权
 
 - 配置：`"bgm": {"file": "bgm/xxx.mp3", "offset": 0, "volume": 0.12, "fade_in": 0.6, "fade_out": 1.0}`
@@ -225,6 +281,7 @@ MIT，详见 [LICENSE](LICENSE)。随便用、改、商用，保留版权声明�
 
 ## 更新日志
 
+- **2026-12-18** — 新增 `auto_mix.py` 批量裂变（按标签智能配镜头、轮换钩子、随机起点、批量出多条 + 变体清单）；新增 `mix.example.json`；重复文案走 TTS 缓存
 - **2026-12-18** — 修复片尾封面默认叠加 `tag` / `brand` 可能与封面文字重叠的问题：现在默认到正片结束即停，需要时用 `end_card.keep_overlays: true` 保留
 - **2026-12-18** — 新增 SRT 字幕自动导出；可选 `brand` 品牌文字角标、`end_card` 片尾封面；BGM 支持 `fade_in` / `fade_out` 配置
 - **2026-12-18** — 新增图片素材支持：`sources` 可放图片，`motion` / `fit` / `background` 控制推近/拉远/平移、铺满/留边与背景色；透明 PNG 默认自动居中不裁切
