@@ -6,10 +6,11 @@
 
 1. 用 **edge-tts** 生成自然的中文神经语音配音（每种视频可换音色）
 2. 按文案的节奏，**自动从素材视频里剪出对应的镜头**；图片也能生成缓慢推近/拉远/平移的镜头
-3. 生成带描边的**中文字幕**（ASS 字幕）
+3. 生成带描边的**中文字幕**（ASS 字幕），同时自动导出 **SRT 字幕文件**
 4. 可选**裁剪掉素材里的旧字幕区域**（裁切放大）
-5. 可选混入 **BGM**（淡入淡出）
-6. 拼成 **1080×1920 竖屏 30fps** 成片
+5. 可选混入 **BGM**（音量、淡入淡出时长可配置）
+6. 可选加 **品牌文字角标**、**片尾封面（结束卡）**
+7. 拼成 **1080×1920 竖屏 30fps** 成片
 
 > 适合做带货短视频、口播视频的初剪/批量出片。需要自己准备素材、文案、BGM。
 
@@ -78,7 +79,9 @@ python scripts\build_videos.py --spec spec.json
 | `name` | 输出文件名（不含扩展名） |
 | `sources` | 素材池：`{"1": "input/xxx.mp4", ...}`，路径相对于 spec.json 所在目录；可以是视频（.mp4）或图片（.jpg/.jpeg/.png/.webp/.bmp） |
 | `tag` | 可选，画面顶部的小标签文字（全程显示） |
-| `bgm` | 可选：`{"file": "bgm/xxx.mp3", "offset": 0, "volume": 0.12}`。文件不存在会自动跳过 |
+| `brand` | 可选，品牌文字角标：`{"text": "示例品牌", "position": "top_right", "size": 44, "opacity": 0.85, "color": "#FFFFFF"}`（详见下方） |
+| `bgm` | 可选：`{"file": "bgm/xxx.mp3", "offset": 0, "volume": 0.12, "fade_in": 0.6, "fade_out": 1.0}`。文件不存在会自动跳过 |
+| `end_card` | 可选，片尾封面：`{"image": "output/cover.jpg", "duration": 2.0, "motion": "none"}`（详见下方） |
 | `beats` | 分句/分镜列表 |
 
 每个 beat：
@@ -94,6 +97,8 @@ python scripts\build_videos.py --spec spec.json
 | `background` | 仅图片镜头：`contain` 时的背景色，默认 `#FFFFFF` |
 
 镜头长度不是手填的：**自动等于这一句配音的时长 + gap**，所以字幕/画面/声音能对上。
+
+字幕除了烧进视频，还会自动导出 `output/<name>.srt`（UTF-8，时间轴和烧录字幕一致，不含片尾封面段），可以直接拖进剪映等剪辑软件二次编辑。
 
 ## 裁掉素材旧字幕
 
@@ -137,8 +142,47 @@ python scripts\build_videos.py --spec spec.json
 
 注意：`crop` 只对视频素材生效；图片用 `fit` 控制铺放方式。图片运镜只是缓慢推拉/平移，不是 AI 动画。
 
+## 品牌角标与片尾封面（可选）
+
+### 品牌文字角标
+
+在 `videos[]` 里加 `brand`：
+
+```json
+"brand": {"text": "示例品牌", "position": "top_right", "size": 44, "opacity": 0.85, "color": "#FFFFFF"}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `text` | 角标文字（也可以直接写 `"brand": "示例品牌"` 作为简写） |
+| `position` | `top_left` / `top_right`（默认）/ `bottom_left` / `bottom_right` |
+| `size` | 字号，默认 44 |
+| `opacity` | 不透明度 0–1，默认 0.85 |
+| `color` | 颜色 `#RRGGBB`，默认 `#FFFFFF` |
+
+角标会全程显示（包括片尾封面）。这是文字角标，不是图片 logo。
+
+### 片尾封面（结束卡）
+
+可以先用 `scripts/make_cover.py` 生成封面，再在 `videos[]` 里加：
+
+```json
+"end_card": {"image": "output/cover.jpg", "duration": 2.0, "motion": "none"}
+```
+
+- `image`（必填）：封面图片路径（视频素材/图片都支持的类型，但这里通常用 jpg/png）
+- `duration`：片尾停留秒数，默认 2.0
+- `motion`：可选 `in` / `out` / `left` / `right` / `none`（默认 `none`，静止）
+- 也可以用 `fit`（默认 `cover` 铺满）、`background`（`contain` 时的背景色）
+- 片尾接在正片配音结束之后，**正片字幕不会盖到片尾**；`tag` 和 `brand` 会继续显示，音轨是静音。
+- 成片总时长 = 正片时长 + 片尾时长。
+
 ## BGM 与版权
 
+- 配置：`"bgm": {"file": "bgm/xxx.mp3", "offset": 0, "volume": 0.12, "fade_in": 0.6, "fade_out": 1.0}`
+  - `volume`：BGM 音量 0–1（默认 0.12，相对口播）
+  - `fade_in` / `fade_out`：淡入/淡出秒数（默认 0.6 / 1.0，写 0 关闭）
+- BGM 文件不存在时会自动跳过
 - 请用你有权使用的音乐；**不要把有版权的 mp3 直接提交进仓库**
 - 示例里提到的音乐只作参考（不随仓库分发），比如 Kevin MacLeod 的曲子来自 incompetech.com，CC BY 4.0，使用时需要署名
 - 在 README 或视频简介里保留音乐署名
@@ -157,7 +201,7 @@ python scripts\make_cover.py --bg input\frame.png --out output\cover.jpg ^
 - 视频生成靠的是**真实素材剪辑 + 静态图运镜**，不是 AI 视频生成模型；AI 人像/场景需自己另备
 - edge-tts 的语音是合成音，不是真人录音
 - 自动切镜头是简单的「按时间切 + 拼接」，没有智能转场、没有画面理解
-- 只输出 H.264 + AAC 的 MP4，字幕是烧进画面的（ASS 渲染）
+- 成片是 H.264 + AAC 的 MP4，字幕用 ASS 烧进画面，同时导出 SRT 文件
 
 ## 许可证
 
@@ -181,5 +225,6 @@ MIT，详见 [LICENSE](LICENSE)。随便用、改、商用，保留版权声明�
 
 ## 更新日志
 
+- **2026-12-18** — 新增 SRT 字幕自动导出；可选 `brand` 品牌文字角标、`end_card` 片尾封面；BGM 支持 `fade_in` / `fade_out` 配置
 - **2026-12-18** — 新增图片素材支持：`sources` 可放图片，`motion` / `fit` / `background` 控制推近/拉远/平移、铺满/留边与背景色；透明 PNG 默认自动居中不裁切
 - **2026-12-18** — 初始公开版本：`build_videos.py`（配音、切镜头、字幕、BGM）、`make_cover.py`（封面），新增贡献指南
