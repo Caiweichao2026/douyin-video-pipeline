@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import os
 import shutil
@@ -187,6 +188,27 @@ async def synth_tts(text: str, voice: str, rate: str, mp3: Path) -> None:
     raise RuntimeError(f"TTS 生成失败: {last!r}")
 
 
+def tts_cache_paths(base: Path, voice: str, rate: str, text: str):
+    """同样的 音色+语速+文字 复用同一个配音文件，裂变多条时不用重复请求 TTS。"""
+    key = hashlib.sha1((voice + "\n" + rate + "\n" + text).encode("utf-8")).hexdigest()[:20]
+    cache_dir = base / "work" / "_tts_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    return cache_dir / (key + ".mp3"), cache_dir / (key + ".wav")
+
+
+async def get_tts_wav(base: Path, voice: str, rate: str, text: str) -> Path:
+    """返回这句文字的 22050Hz 单声道 wav（带缓存，不存在就合成）。"""
+    mp3, wav = tts_cache_paths(base, voice, rate, text)
+    if not mp3.exists() or mp3.stat().st_size < 1000:
+        await synth_tts(text, voice, rate, mp3)
+    if not wav.exists() or wav.stat().st_mtime < mp3.stat().st_mtime:
+        run([
+            FFMPEG, "-v", "error", "-y", "-i", mp3,
+            "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", wav,
+        ])
+    return wav
+
+
 def read_wav(path):
     with wave.open(str(path), "rb") as w:
         return w.getparams(), w.readframes(w.getnframes())
@@ -285,11 +307,8 @@ async def build_video(spec: dict, video: dict, base: Path) -> Path:
     # 1) 配音
     wavs, durs = [], []
     for i, beat in enumerate(beats, 1):
-        mp3 = work / f"tts_{i}.mp3"
-        wav = work / f"tts_{i}.wav"
         print(f"[{name}] TTS {i}/{len(beats)}: {beat['say'][:24]}...", flush=True)
-        await synth_tts(beat["say"], voice, rate, mp3)
-        run([FFMPEG, "-v", "error", "-y", "-i", mp3, "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", wav])
+        wav = await get_tts_wav(base, voice, rate, beat["say"])
         wavs.append(wav)
         durs.append(probe_duration(wav))
 

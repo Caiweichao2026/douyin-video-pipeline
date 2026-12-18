@@ -1,0 +1,32 @@
+{
+  "name": "银色大头夹_裂变",
+  "count": 5,
+  "seed": 20261218,
+  "scene_threshold": 0.32,
+  "min_shot": 1.0,
+  "crop": "708:1260:186:0",
+  "materials": {
+    "hook": "input/materials/hook",
+    "detail": "input/materials/detail",
+    "demo": "input/materials/demo",
+    "cta": "input/materials/cta"
+  },
+  "hooks": [
+    {"say": "眉夹总夹不住？试试这把银色大头夹。", "sub": "眉夹总夹不住？\n试试这把银色大头夹", "tag": "hook"},
+    {"say": "眉毛总修不干净？可能是工具没选对。", "sub": "眉毛总修不干净？\n可能是工具没选对", "tag": "hook"},
+    {"say": "别小看一把眉夹，选对了省事一半。", "sub": "别小看一把眉夹\n选对了省事一半", "tag": "hook"}
+  ],
+  "body": [
+    {"say": "夹口宽大，咬合紧实，粗硬一点的毛发也能稳稳夹住。", "sub": "夹口宽大 · 咬合紧实\n粗硬一点的毛发也能夹稳", "tag": "detail"},
+    {"say": "轻绷皮肤，夹住毛干，顺着毛流轻轻带出。", "sub": "轻绷皮肤 · 夹住毛干\n顺着毛流轻轻带出", "tag": "demo"},
+    {"say": "不锈钢机身，一体成型，夹取省力，外观也耐看。", "sub": "不锈钢机身 · 一体成型\n夹取省力 · 外观也耐看", "tag": "detail"}
+  ],
+  "cta": {"say": "喜欢的话，点左下角小黄车看看。", "sub": "喜欢的话\n点左下角小黄车看看", "tag": "cta"},
+  "tts": {"voice": "zh-CN-XiaoxiaoNeural", "rate": "+6%", "gap": 0.18, "tail": 0.5},
+  "video": {
+    "tag": "银色大头夹 · 裂变",
+    "brand": {"text": "示例品牌", "position": "top_right", "size": 40, "opacity": 0.82, "color": "#FFFFFF"},
+    "bgm": {"file": "bgm/example.mp3", "offset": 4, "volume": 0.09, "fade_in": 1.0, "fade_out": 1.5},
+    "end_card": {"image": "input/cover.jpg", "duration": 2.0, "motion": "none"}
+  }
+}
