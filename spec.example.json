@@ -10,6 +10,7 @@
     {
       "name": "demo",
       "tag": "示例商品 · 短视频",
+      "brand": {"text": "示例品牌", "position": "top_right", "size": 44, "opacity": 0.85, "color": "#FFFFFF"},
       "sources": {
         "1": "input/demo1.mp4",
         "2": "input/demo2.mp4"
@@ -17,7 +18,14 @@
       "bgm": {
         "file": "bgm/example.mp3",
         "offset": 0,
-        "volume": 0.12
+        "volume": 0.12,
+        "fade_in": 0.6,
+        "fade_out": 1.0
+      },
+      "end_card": {
+        "image": "input/cover.jpg",
+        "duration": 2.0,
+        "motion": "none"
       },
       "beats": [
         {

@@ -137,6 +137,40 @@ def ass_time(t: float) -> str:
     return "%d:%02d:%05.2f" % (h, m, s)
 
 
+def srt_time(t: float) -> str:
+    ms = int(round(max(0.0, t) * 1000))
+    h, ms = divmod(ms, 3600000)
+    m, ms = divmod(ms, 60000)
+    s, ms = divmod(ms, 1000)
+    return "%02d:%02d:%02d,%03d" % (h, m, s, ms)
+
+
+def hex_to_ass_bgr(color: str) -> str:
+    """把 #RRGGBB / #RGB 颜色转成 ASS 的 BBGGRR 片段。"""
+    s = str(color).strip().lstrip("#")
+    if len(s) == 3:
+        s = "".join(ch * 2 for ch in s)
+    if len(s) != 6:
+        raise SystemExit(f"brand.color 需要是 #RRGGBB 或 #RGB，现在是 {color!r}")
+    try:
+        r, g, b = (int(s[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        raise SystemExit(f"brand.color 不是合法颜色值: {color!r}")
+    return f"{b:02X}{g:02X}{r:02X}"
+
+
+def build_srt(video: dict, slots, total: float, out_path: Path) -> None:
+    """按和 ASS 一样的时间轴导出一份 SRT 字幕（方便拖进剪映二次编辑）。"""
+    lines = []
+    t = 0.0
+    for i, (beat, slot) in enumerate(zip(video["beats"], slots), 1):
+        end = total if i == len(slots) else t + slot
+        text = str(beat["sub"]).replace("\r\n", "\n").replace("\r", "\n").strip()
+        lines += [str(i), f"{srt_time(t)} --> {srt_time(end)}", text, ""]
+        t += slot
+    out_path.write_text("\n".join(lines), encoding="utf-8-sig")
+
+
 async def synth_tts(text: str, voice: str, rate: str, mp3: Path) -> None:
     last = None
     for attempt in range(4):
@@ -158,7 +192,9 @@ def read_wav(path):
         return w.getparams(), w.readframes(w.getnframes())
 
 
-def build_ass(spec: dict, video: dict, durs, slots, total: float, out_path: Path) -> None:
+def build_ass(spec: dict, video: dict, durs, slots, total: float, out_path: Path,
+              full_total: float | None = None) -> None:
+    full_total = total if full_total is None else full_total
     tag = video.get("tag")
     lines = [
         "[Script Info]",
@@ -178,7 +214,31 @@ def build_ass(spec: dict, video: dict, durs, slots, total: float, out_path: Path
     ]
     if tag:
         lines.append(
-            "Dialogue: 0,0:00:00.00,%s,Tag,,0,0,0,,%s" % (ass_time(total), tag)
+            "Dialogue: 0,0:00:00.00,%s,Tag,,0,0,0,,%s" % (ass_time(full_total), tag)
+        )
+    brand = video.get("brand")
+    if isinstance(brand, str):
+        brand = {"text": brand}
+    if brand and brand.get("text"):
+        position = str(brand.get("position", "top_right")).lower().replace("_", "-")
+        anchors = {
+            "top-left": (7, 48, 44), "top-right": (9, 1032, 44),
+            "bottom-left": (1, 48, 1680), "bottom-right": (3, 1032, 1680),
+        }
+        if position not in anchors:
+            raise SystemExit(
+                f"brand.position 只能是 {' / '.join(anchors)}，现在是 {position!r}"
+            )
+        an, px, py = anchors[position]
+        size = int(brand.get("size", 44))
+        opacity = max(0.0, min(1.0, float(brand.get("opacity", 0.85))))
+        alpha = "%02X" % round((1.0 - opacity) * 255)
+        bgr = hex_to_ass_bgr(brand.get("color", "#FFFFFF"))
+        text = str(brand["text"]).replace("\n", "\\N")
+        lines.append(
+            "Dialogue: 1,%s,%s,Default,,0,0,0,,{\\an%d\\pos(%d,%d)\\fs%d\\bord3\\shad1"
+            "\\c&H%s&\\alpha&H%s&\\fad(120,120)}%s"
+            % (ass_time(0), ass_time(full_total), an, px, py, size, bgr, alpha, text)
         )
     t = 0.0
     for i, beat in enumerate(video["beats"]):
@@ -210,6 +270,18 @@ async def build_video(spec: dict, video: dict, base: Path) -> Path:
     if not beats:
         raise SystemExit(f"{name}: beats 不能为空")
 
+    # 片尾封面（可选）：在正片结束后追加一张封面/结束卡
+    end_cfg = video.get("end_card")
+    end_dur = 0.0
+    if end_cfg:
+        if isinstance(end_cfg, str):
+            end_cfg = {"image": end_cfg}
+        if not end_cfg.get("image"):
+            raise SystemExit(f"{name}: end_card 需要 image 字段")
+        end_dur = float(end_cfg.get("duration", 2.0))
+        if end_dur <= 0:
+            raise SystemExit(f"{name}: end_card.duration 必须大于 0")
+
     # 1) 配音
     wavs, durs = [], []
     for i, beat in enumerate(beats, 1):
@@ -222,8 +294,15 @@ async def build_video(spec: dict, video: dict, base: Path) -> Path:
         durs.append(probe_duration(wav))
 
     slots = [d + (tail if i == len(durs) - 1 else gap) for i, d in enumerate(durs)]
-    total = round(sum(slots), 3)
-    print(f"[{name}] 总时长约 {total:.2f}s，共 {len(beats)} 个分镜", flush=True)
+    speech_total = round(sum(slots), 3)
+    total = round(speech_total + end_dur, 3)
+    if end_dur:
+        print(
+            f"[{name}] 总时长约 {total:.2f}s（正片 {speech_total:.2f}s + 片尾封面 {end_dur:.2f}s），共 {len(beats)} 个分镜",
+            flush=True,
+        )
+    else:
+        print(f"[{name}] 总时长约 {total:.2f}s，共 {len(beats)} 个分镜", flush=True)
 
     # 2) 拼旁白 wav（句间留静音）
     params0, _ = read_wav(wavs[0])
@@ -243,6 +322,8 @@ async def build_video(spec: dict, video: dict, base: Path) -> Path:
             _, frames = read_wav(w)
             outw.writeframes(frames)
             outw.writeframes(silence(tail if i == len(wavs) - 1 else gap))
+        if end_dur > 0:
+            outw.writeframes(silence(end_dur))
 
     # 3) 切镜头
     src_dur_cache: dict[str, float] = {}
@@ -294,6 +375,22 @@ async def build_video(spec: dict, video: dict, base: Path) -> Path:
         clips.append(clip)
         print(f"[{name}] clip {i}: {src.name} @ {start:.2f}s +{dur:.2f}s", flush=True)
 
+    if end_cfg:
+        end_img = (base / end_cfg["image"]).resolve()
+        if not end_img.exists():
+            raise SystemExit(f"{name}: 片尾封面不存在: {end_img}")
+        end_clip = work / "clip_end.mp4"
+        end_motion = end_cfg.get("motion", "none")
+        used_fit = build_image_clip(
+            end_img, end_dur, end_clip, motion=end_motion,
+            fit=end_cfg.get("fit"), background=end_cfg.get("background", "#FFFFFF"),
+        )
+        clips.append(end_clip)
+        print(
+            f"[{name}] end_card: {end_img.name} motion={end_motion} fit={used_fit} +{end_dur:.2f}s",
+            flush=True,
+        )
+
     # 4) concat + 字幕
     concat_list = work / "concat.txt"
     concat_list.write_text(
@@ -303,7 +400,11 @@ async def build_video(spec: dict, video: dict, base: Path) -> Path:
     run([FFMPEG, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", concat_list, "-c", "copy", base_video])
 
     subs = work / "subs.ass"
-    build_ass(spec, video, durs, slots, total, subs)
+    build_ass(spec, video, durs, slots, speech_total, subs, full_total=total)
+
+    srt_path = base / "output" / f"{name}.srt"
+    build_srt(video, slots, speech_total, srt_path)
+    print(f"[{name}] 字幕 -> {srt_path}", flush=True)
 
     # 5) 终混（可选 BGM）
     bgm = video.get("bgm")
@@ -313,12 +414,25 @@ async def build_video(spec: dict, video: dict, base: Path) -> Path:
     if bgm_path and bgm_path.exists():
         bgm_vol = float(bgm.get("volume", 0.12))
         bgm_off = float(bgm.get("offset", 0))
+        fade_in = max(0.0, float(bgm.get("fade_in", 0.6)))
+        fade_out = max(0.0, float(bgm.get("fade_out", 1.0)))
+        bgm_filters = [f"volume={bgm_vol:.3f}"]
+        if fade_in > 0:
+            bgm_filters.append(f"afade=t=in:st=0:d={fade_in:.2f}")
+        if fade_out > 0:
+            fade_out = min(fade_out, total)
+            bgm_filters.append(f"afade=t=out:st={max(0.0, total - fade_out):.2f}:d={fade_out:.2f}")
+        print(
+            f"[{name}] BGM: volume={bgm_vol:.3f} fade_in={fade_in:.2f}s fade_out={fade_out:.2f}s",
+            flush=True,
+        )
+        bgm_chain = "[2:a]" + ",".join(bgm_filters) + "[bgm]"
         fc = (
             "[0:v]ass=subs.ass[v];"
             "[1:a]volume=1.0[voice];"
-            "[2:a]volume=%.2f,afade=t=in:st=0:d=0.6,afade=t=out:st=%.2f:d=1.0[bgm];"
-            "[voice][bgm]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]"
-        ) % (bgm_vol, max(0.1, total - 1.0))
+            + bgm_chain
+            + ";[voice][bgm]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]"
+        )
         run([
             FFMPEG, "-v", "error", "-y", "-i", base_video, "-i", narration,
             "-ss", f"{bgm_off:.2f}", "-t", f"{total:.3f}", "-i", bgm_path,
