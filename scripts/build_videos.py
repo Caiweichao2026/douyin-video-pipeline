@@ -400,7 +400,10 @@ async def build_video(spec: dict, video: dict, base: Path) -> Path:
     run([FFMPEG, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", concat_list, "-c", "copy", base_video])
 
     subs = work / "subs.ass"
-    build_ass(spec, video, durs, slots, speech_total, subs, full_total=total)
+    # 片尾封面通常自带设计文字：tag / brand 默认只显示到正片结束，避免叠在封面上。
+    # 需要延伸到片尾的话，在 end_card 里写 "keep_overlays": true。
+    overlay_total = total if (end_cfg and end_cfg.get("keep_overlays")) else speech_total
+    build_ass(spec, video, durs, slots, speech_total, subs, full_total=overlay_total)
 
     srt_path = base / "output" / f"{name}.srt"
     build_srt(video, slots, speech_total, srt_path)

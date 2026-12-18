@@ -78,7 +78,7 @@ python scripts\build_videos.py --spec spec.json
 |---|---|
 | `name` | 输出文件名（不含扩展名） |
 | `sources` | 素材池：`{"1": "input/xxx.mp4", ...}`，路径相对于 spec.json 所在目录；可以是视频（.mp4）或图片（.jpg/.jpeg/.png/.webp/.bmp） |
-| `tag` | 可选，画面顶部的小标签文字（全程显示） |
+| `tag` | 可选，画面顶部的小标签文字（显示到正片结束） |
 | `brand` | 可选，品牌文字角标：`{"text": "示例品牌", "position": "top_right", "size": 44, "opacity": 0.85, "color": "#FFFFFF"}`（详见下方） |
 | `bgm` | 可选：`{"file": "bgm/xxx.mp3", "offset": 0, "volume": 0.12, "fade_in": 0.6, "fade_out": 1.0}`。文件不存在会自动跳过 |
 | `end_card` | 可选，片尾封面：`{"image": "output/cover.jpg", "duration": 2.0, "motion": "none"}`（详见下方） |
@@ -160,7 +160,7 @@ python scripts\build_videos.py --spec spec.json
 | `opacity` | 不透明度 0–1，默认 0.85 |
 | `color` | 颜色 `#RRGGBB`，默认 `#FFFFFF` |
 
-角标会全程显示（包括片尾封面）。这是文字角标，不是图片 logo。
+角标默认显示到正片结束；片尾封面默认不叠（想保留就设 `end_card.keep_overlays = true`）。这是文字角标，不是图片 logo。
 
 ### 片尾封面（结束卡）
 
@@ -174,7 +174,7 @@ python scripts\build_videos.py --spec spec.json
 - `duration`：片尾停留秒数，默认 2.0
 - `motion`：可选 `in` / `out` / `left` / `right` / `none`（默认 `none`，静止）
 - 也可以用 `fit`（默认 `cover` 铺满）、`background`（`contain` 时的背景色）
-- 片尾接在正片配音结束之后，**正片字幕不会盖到片尾**；`tag` 和 `brand` 会继续显示，音轨是静音。
+- 片尾接在正片配音结束之后，**正片字幕不会盖到片尾**；`tag` / `brand` 默认也到正片结束就停，不会和封面自带的文字打架。想让它们继续显示，加 `"keep_overlays": true`。音轨是静音。
 - 成片总时长 = 正片时长 + 片尾时长。
 
 ## BGM 与版权
@@ -225,6 +225,7 @@ MIT，详见 [LICENSE](LICENSE)。随便用、改、商用，保留版权声明�
 
 ## 更新日志
 
+- **2026-12-18** — 修复片尾封面默认叠加 `tag` / `brand` 可能与封面文字重叠的问题：现在默认到正片结束即停，需要时用 `end_card.keep_overlays: true` 保留
 - **2026-12-18** — 新增 SRT 字幕自动导出；可选 `brand` 品牌文字角标、`end_card` 片尾封面；BGM 支持 `fade_in` / `fade_out` 配置
 - **2026-12-18** — 新增图片素材支持：`sources` 可放图片，`motion` / `fit` / `background` 控制推近/拉远/平移、铺满/留边与背景色；透明 PNG 默认自动居中不裁切
 - **2026-12-18** — 初始公开版本：`build_videos.py`（配音、切镜头、字幕、BGM）、`make_cover.py`（封面），新增贡献指南
