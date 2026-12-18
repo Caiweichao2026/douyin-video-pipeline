@@ -26,6 +26,8 @@ except ImportError:  # pragma: no cover
     raise SystemExit(1)
 
 WIDTH, HEIGHT, FPS = 1080, 1920, 30
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+IMAGE_MOTIONS = ("in", "out", "left", "right", "none")
 
 
 def find_tool(name: str, env_name: str) -> str:
@@ -60,6 +62,72 @@ def run(args, cwd=None) -> bytes:
 def probe_duration(path) -> float:
     out = run([FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path])
     return float(out.decode().strip())
+
+
+def prepare_image(src: Path, out_png: Path, fit, background: str = "#FFFFFF") -> str:
+    """把任意图片整理成 1080x1920 的定格画布，返回实际使用的 fit。
+
+    fit="cover"   铺满裁切（适合照片/视频截图）
+    fit="contain" 完整放入并居中，两侧/上下留背景色（适合透明产品抠图）
+    有透明通道的图片，未指定 fit 时自动用 contain。
+    """
+    from PIL import Image, ImageColor, ImageOps
+    try:
+        im = ImageOps.exif_transpose(Image.open(src))
+        im.load()
+    except Exception as exc:
+        raise SystemExit(f"图片打不开: {src}: {exc}")
+    has_alpha = im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info)
+    if not fit:
+        fit = "contain" if has_alpha else "cover"
+    if fit == "cover":
+        out = ImageOps.fit(im.convert("RGB"), (WIDTH, HEIGHT), Image.Resampling.LANCZOS)
+    elif fit == "contain":
+        try:
+            bg = ImageColor.getrgb(background)[:3]
+        except ValueError:
+            raise SystemExit(f"background 不是合法颜色值: {background!r}（可用 #FFFFFF 或 white）")
+        out = Image.new("RGB", (WIDTH, HEIGHT), bg)
+        im = im.convert("RGBA")
+        im.thumbnail((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
+        out.paste(im, ((WIDTH - im.width) // 2, (HEIGHT - im.height) // 2), im)
+    else:
+        raise SystemExit(f"fit 只能是 cover 或 contain，现在是 {fit!r}")
+    out.save(out_png)
+    return fit
+
+
+def build_image_clip(src: Path, dur: float, out_path: Path, *, motion: str = "in",
+                     fit=None, background: str = "#FFFFFF") -> str:
+    """用一张图片生成带缓慢运镜的竖屏镜头（zoompan）。返回实际使用的 fit。"""
+    if motion not in IMAGE_MOTIONS:
+        raise SystemExit(f"motion 只能是 {' / '.join(IMAGE_MOTIONS)}，现在是 {motion!r}")
+    still = out_path.with_name(out_path.stem + "_still.png")
+    used_fit = prepare_image(src, still, fit, background)
+    n = max(1, round(dur * FPS))
+    den = max(1, n - 1)
+    cx = "iw/2-(iw/zoom/2)"
+    cy = "ih/2-(ih/zoom/2)"
+    if motion == "in":
+        z, x, y = f"1+0.08*on/{den}", cx, cy
+    elif motion == "out":
+        z, x, y = f"1.08-0.08*on/{den}", cx, cy
+    elif motion == "right":
+        z, x, y = "1.08", f"(iw-iw/zoom)*on/{den}", cy
+    elif motion == "left":
+        z, x, y = "1.08", f"(iw-iw/zoom)*(1-on/{den})", cy
+    else:
+        z, x, y = "1", cx, cy
+    vf = (
+        f"zoompan=z='{z}':x='{x}':y='{y}':d={n}:s={WIDTH}x{HEIGHT}:fps={FPS},"
+        "setsar=1,format=yuv420p"
+    )
+    run([
+        FFMPEG, "-v", "error", "-y", "-i", still, "-frames:v", str(n), "-vf", vf,
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-r", str(FPS), out_path,
+    ])
+    return used_fit
 
 
 def ass_time(t: float) -> str:
@@ -186,6 +254,23 @@ async def build_video(spec: dict, video: dict, base: Path) -> Path:
         src = (base / sources[key]).resolve()
         if not src.exists():
             raise SystemExit(f"素材不存在: {src}")
+        clip = work / f"clip_{i:02d}.mp4"
+
+        # 图片素材：生成缓慢运镜的镜头（图生视频）
+        if src.suffix.lower() in IMAGE_EXTS:
+            motion = beat.get("motion", video.get("image_motion", "in"))
+            fit = beat.get("fit", video.get("image_fit"))
+            background = beat.get("background", video.get("image_background", "#FFFFFF"))
+            used_fit = build_image_clip(
+                src, slot, clip, motion=motion, fit=fit, background=background
+            )
+            clips.append(clip)
+            print(
+                f"[{name}] image clip {i}: {src.name} motion={motion} fit={used_fit} +{slot:.2f}s",
+                flush=True,
+            )
+            continue
+
         skey = str(src)
         if skey not in src_dur_cache:
             src_dur_cache[skey] = probe_duration(src)
@@ -201,7 +286,6 @@ async def build_video(spec: dict, video: dict, base: Path) -> Path:
         if crop:
             vf.append("crop=" + crop)
         vf += [f"scale={WIDTH}:{HEIGHT}:flags=lanczos", f"fps={FPS}", "setsar=1"]
-        clip = work / f"clip_{i:02d}.mp4"
         run([
             FFMPEG, "-v", "error", "-y", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", src,
             "-an", "-vf", ",".join(vf), "-c:v", "libx264", "-preset", "veryfast",

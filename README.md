@@ -5,7 +5,7 @@
 给它一个 `spec.json`（每条口播、每个镜头、配乐），它会：
 
 1. 用 **edge-tts** 生成自然的中文神经语音配音（每种视频可换音色）
-2. 按文案的节奏，**自动从素材视频里剪出对应的镜头**
+2. 按文案的节奏，**自动从素材视频里剪出对应的镜头**；图片也能生成缓慢推近/拉远/平移的镜头
 3. 生成带描边的**中文字幕**（ASS 字幕）
 4. 可选**裁剪掉素材里的旧字幕区域**（裁切放大）
 5. 可选混入 **BGM**（淡入淡出）
@@ -48,7 +48,7 @@ set FFPROBE=C:\path\to\ffprobe.exe
 :: 1. 装依赖
 python -m pip install -r requirements.txt
 
-:: 2. 把素材视频放到 input/ 里，复制配置示例
+:: 2. 把素材（视频或图片）放到 input/ 里，复制配置示例
 copy spec.example.json spec.json
 
 :: 3. 改 spec.json：文案、配音、每个镜头用哪条素材的第几秒
@@ -76,7 +76,7 @@ python scripts\build_videos.py --spec spec.json
 | 字段 | 说明 |
 |---|---|
 | `name` | 输出文件名（不含扩展名） |
-| `sources` | 素材池：`{"1": "input/xxx.mp4", ...}`，路径相对于 spec.json 所在目录 |
+| `sources` | 素材池：`{"1": "input/xxx.mp4", ...}`，路径相对于 spec.json 所在目录；可以是视频（.mp4）或图片（.jpg/.jpeg/.png/.webp/.bmp） |
 | `tag` | 可选，画面顶部的小标签文字（全程显示） |
 | `bgm` | 可选：`{"file": "bgm/xxx.mp3", "offset": 0, "volume": 0.12}`。文件不存在会自动跳过 |
 | `beats` | 分句/分镜列表 |
@@ -89,6 +89,9 @@ python scripts\build_videos.py --spec spec.json
 | `sub` | 画面上显示的字幕，`\n` 换行（可与 say 不同，如显示「304不锈钢」） |
 | `source` | 用哪个素材（`sources` 的 key） |
 | `start` | 从素材的第几秒开始剪（秒，可小数） |
+| `motion` | 仅图片镜头：运镜 `in`（推近，默认）/ `out`（拉远）/ `left` / `right`（平移）/ `none`（静帧） |
+| `fit` | 仅图片镜头：`cover` 铺满裁切（照片默认）/ `contain` 完整居中留背景（透明 PNG 默认） |
+| `background` | 仅图片镜头：`contain` 时的背景色，默认 `#FFFFFF` |
 
 镜头长度不是手填的：**自动等于这一句配音的时长 + gap**，所以字幕/画面/声音能对上。
 
@@ -103,6 +106,36 @@ python scripts\build_videos.py --spec spec.json
 
 意思是：从 (186, 0) 开始裁 708×1260 的矩形，然后脚本会把它放大到 1080×1920（9:16）。
 裁切位置需要按你的素材字幕位置试一下。不需要裁切就去掉 `crop` 字段。
+
+## 图片素材（图生视频运镜）
+
+`sources` 里也可以放图片（.jpg / .jpeg / .png / .webp / .bmp）。图片镜头**不需要写 `start`**，镜头长度照样按这一句配音的时长自动算，并自动加一点缓慢运镜：
+
+| 字段 | 说明 |
+|---|---|
+| `motion` | `in` 推近（默认）、`out` 拉远、`left` 向左平移、`right` 向右平移、`none` 静帧 |
+| `fit` | `cover` 铺满裁切（照片默认）；`contain` 完整居中放好，留背景色（透明 PNG 默认） |
+| `background` | `contain` 时的背景色，默认 `#FFFFFF`，也可写 `#EEF3FB` 或 `white` |
+
+也可以在 `videos[]` 里用 `image_motion` / `image_fit` / `image_background` 设这条视频的默认值，beat 里的同名字段优先。
+
+示例：透明底的产品 PNG 推近 → 照片铺满并左移 → 产品图拉远收尾：
+
+```json
+{
+  "sources": {
+    "product": "input/product.png",
+    "photo": "input/scene.jpg"
+  },
+  "beats": [
+    {"say": "先看产品。", "sub": "银色圆口眉夹", "source": "product", "motion": "in"},
+    {"say": "再看使用场景。", "sub": "平时就这么用", "source": "photo", "motion": "left", "fit": "cover"},
+    {"say": "最后拉远收尾。", "sub": "点左下角看看", "source": "product", "motion": "out", "background": "#EEF3FB"}
+  ]
+}
+```
+
+注意：`crop` 只对视频素材生效；图片用 `fit` 控制铺放方式。图片运镜只是缓慢推拉/平移，不是 AI 动画。
 
 ## BGM 与版权
 
@@ -148,4 +181,5 @@ MIT，详见 [LICENSE](LICENSE)。随便用、改、商用，保留版权声明�
 
 ## 更新日志
 
+- **2026-12-18** — 新增图片素材支持：`sources` 可放图片，`motion` / `fit` / `background` 控制推近/拉远/平移、铺满/留边与背景色；透明 PNG 默认自动居中不裁切
 - **2026-12-18** — 初始公开版本：`build_videos.py`（配音、切镜头、字幕、BGM）、`make_cover.py`（封面），新增贡献指南
