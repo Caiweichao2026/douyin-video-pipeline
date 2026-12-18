@@ -135,3 +135,17 @@ MIT，详见 [LICENSE](LICENSE)。随便用、改、商用，保留版权声明�
 - [edge-tts](https://github.com/rany2/edge-tts) —— 微软 Edge 的在线语音合成
 - [FFmpeg](https://ffmpeg.org/) —— 音视频处理
 - 字体：Microsoft YaHei（系统自带）
+
+## 参与贡献
+
+欢迎提 Issue 或 Pull Request！
+
+- 提问题 / 提需求：开一个 Issue，说清你的环境（Python、FFmpeg、系统版本）和遇到的问题
+- 想改代码：先 **Fork** → 建分支 → 提交 → 发起 **Pull Request** → 等 Review → Merge
+- 详细步骤和提交约定见 [CONTRIBUTING.md](CONTRIBUTING.md)
+
+> 注意：不要提交 API key、账号、客户数据或公司素材；素材/音乐/字体请自备。
+
+## 更新日志
+
+- **2026-12-18** — 初始公开版本：`build_videos.py`（配音、切镜头、字幕、BGM）、`make_cover.py`（封面），新增贡献指南
